@@ -29,11 +29,14 @@ final class SaverSettings {
     private enum Keys {
         static let palette = "paletteID"
         static let enabledKinds = "enabledArtKinds"
+        static let enabledNewYearKinds = "enabledNewYearArtKinds"
         static let density = "artDensity"
         static let growthSpeed = "growthSpeed"
         static let holdDuration = "holdDuration"
         static let fontSize = "fontSize"
         static let shimmerEnabled = "shimmerEnabled"
+        static let newYearMode = "newYearMode"
+        static let snowflakesEnabled = "snowflakesEnabled"
     }
 
     private let defaults: UserDefaults
@@ -50,23 +53,29 @@ final class SaverSettings {
     private func registerDefaults() {
         defaults.register(defaults: [
             Keys.palette: PastelPaletteID.cycleAll.rawValue,
-            Keys.enabledKinds: ArtKind.allCases.map { $0.rawValue },
+            Keys.enabledKinds: ArtKind.classicCases.map { $0.rawValue },
+            Keys.enabledNewYearKinds: ArtKind.newYearCases.map { $0.rawValue },
             Keys.density: ArtDensity.balanced.rawValue,
             Keys.growthSpeed: 1.0,
             Keys.holdDuration: 5.0,
             Keys.fontSize: 15.0,
-            Keys.shimmerEnabled: true
+            Keys.shimmerEnabled: true,
+            Keys.newYearMode: true,
+            Keys.snowflakesEnabled: true
         ])
     }
 
     func resetToDefaults() {
         paletteID = .cycleAll
-        enabledKinds = Set(ArtKind.allCases)
+        enabledKinds = Set(ArtKind.classicCases)
+        enabledNewYearKinds = Set(ArtKind.newYearCases)
         density = .balanced
         growthSpeed = 1.0
         holdDuration = 5.0
         fontSize = 15.0
         shimmerEnabled = true
+        newYearMode = true
+        snowflakesEnabled = true
     }
 
     var paletteID: PastelPaletteID {
@@ -83,16 +92,37 @@ final class SaverSettings {
     var enabledKinds: Set<ArtKind> {
         get {
             guard let rawList = defaults.array(forKey: Keys.enabledKinds) as? [String] else {
-                return Set(ArtKind.allCases)
+                return Set(ArtKind.classicCases)
             }
-            let parsed = Set(rawList.compactMap { ArtKind(rawValue: $0) })
-            return parsed.isEmpty ? Set(ArtKind.allCases) : parsed
+            let parsed = Set(rawList.compactMap { ArtKind(rawValue: $0) }.filter { !$0.isNewYear })
+            return parsed.isEmpty ? Set(ArtKind.classicCases) : parsed
         }
         set {
-            let finalSet = newValue.isEmpty ? Set(ArtKind.allCases) : newValue
+            let filtered = newValue.filter { !$0.isNewYear }
+            let finalSet = filtered.isEmpty ? Set(ArtKind.classicCases) : filtered
             defaults.set(finalSet.map { $0.rawValue }, forKey: Keys.enabledKinds)
             defaults.synchronize()
         }
+    }
+
+    var enabledNewYearKinds: Set<ArtKind> {
+        get {
+            guard let rawList = defaults.array(forKey: Keys.enabledNewYearKinds) as? [String] else {
+                return Set(ArtKind.newYearCases)
+            }
+            let parsed = Set(rawList.compactMap { ArtKind(rawValue: $0) }.filter { $0.isNewYear })
+            return parsed.isEmpty ? Set(ArtKind.newYearCases) : parsed
+        }
+        set {
+            let filtered = newValue.filter { $0.isNewYear }
+            let finalSet = filtered.isEmpty ? Set(ArtKind.newYearCases) : filtered
+            defaults.set(finalSet.map { $0.rawValue }, forKey: Keys.enabledNewYearKinds)
+            defaults.synchronize()
+        }
+    }
+
+    var activeEnabledKinds: Set<ArtKind> {
+        newYearMode ? enabledNewYearKinds : enabledKinds
     }
 
     var density: ArtDensity {
@@ -143,6 +173,22 @@ final class SaverSettings {
         get { defaults.bool(forKey: Keys.shimmerEnabled) }
         set {
             defaults.set(newValue, forKey: Keys.shimmerEnabled)
+            defaults.synchronize()
+        }
+    }
+
+    var newYearMode: Bool {
+        get { defaults.bool(forKey: Keys.newYearMode) }
+        set {
+            defaults.set(newValue, forKey: Keys.newYearMode)
+            defaults.synchronize()
+        }
+    }
+
+    var snowflakesEnabled: Bool {
+        get { defaults.bool(forKey: Keys.snowflakesEnabled) }
+        set {
+            defaults.set(newValue, forKey: Keys.snowflakesEnabled)
             defaults.synchronize()
         }
     }

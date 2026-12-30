@@ -23,7 +23,19 @@ final class PastelGardenView: ScreenSaverView {
     private var nextPalette: PastelPalette = PastelPalette.palette(for: .matchaSakura)
     private var cycleIndex: Int = 0
 
+    private struct SnowParticle {
+        var col: Double
+        var row: Double
+        var speed: Double
+        var swayPhase: Double
+        var swayAmplitude: Double
+        var character: Character
+        var alpha: Double
+        var isAccent: Bool
+    }
+
     private var artwork: ASCIIArtwork?
+    private var snowParticles: [SnowParticle] = []
     private var cellWidth: CGFloat = 10
     private var cellHeight: CGFloat = 18
     private var gridCols: Int = 80
@@ -86,6 +98,7 @@ final class PastelGardenView: ScreenSaverView {
 
         recomputeGridMetrics()
         selectInitialPalette()
+        rebuildSnowParticles()
 
         if immediate {
             startNewCycle()
@@ -99,9 +112,33 @@ final class PastelGardenView: ScreenSaverView {
         if newCols != gridCols || newRows != gridRows {
             gridCols = newCols
             gridRows = newRows
+            rebuildSnowParticles()
             if artwork != nil {
                 startNewCycle()
             }
+        }
+    }
+
+    private func rebuildSnowParticles() {
+        guard settings.snowflakesEnabled else {
+            snowParticles = []
+            return
+        }
+        let area = gridCols * gridRows
+        let baseCount = max(14, Int(Double(area) / 95.0 * settings.density.multiplier))
+        let count = isPreview ? max(10, baseCount / 2) : min(140, baseCount)
+        let chars: [Character] = ["❅", "❆", "✻", "✽", "·", "°", "*"]
+        snowParticles = (0..<count).map { idx in
+            SnowParticle(
+                col: Double.random(in: 0..<Double(max(1, gridCols))),
+                row: Double.random(in: 0..<Double(max(1, gridRows))),
+                speed: Double.random(in: 1.4...3.6),
+                swayPhase: Double.random(in: 0...(2 * .pi)),
+                swayAmplitude: Double.random(in: 0.35...1.15),
+                character: chars[idx % chars.count],
+                alpha: Double.random(in: 0.32...0.85),
+                isAccent: idx % 4 == 0
+            )
         }
     }
 
@@ -134,7 +171,7 @@ final class PastelGardenView: ScreenSaverView {
         artwork = generator.generateRandom(
             cols: gridCols,
             rows: gridRows,
-            enabledKinds: settings.enabledKinds,
+            enabledKinds: settings.activeEnabledKinds,
             density: settings.density
         )
         phase = .seed
@@ -178,7 +215,21 @@ final class PastelGardenView: ScreenSaverView {
             }
         }
 
+        updateSnowParticles(dt: dt)
         needsDisplay = true
+    }
+
+    private func updateSnowParticles(dt: TimeInterval) {
+        guard settings.snowflakesEnabled, !snowParticles.isEmpty else { return }
+        let maxCols = Double(max(1, gridCols))
+        let maxRows = Double(max(1, gridRows))
+        for idx in snowParticles.indices {
+            snowParticles[idx].row += snowParticles[idx].speed * dt
+            if snowParticles[idx].row >= maxRows {
+                snowParticles[idx].row -= maxRows
+                snowParticles[idx].col = Double.random(in: 0..<maxCols)
+            }
+        }
     }
 
     override func draw(_ rect: NSRect) {
@@ -290,6 +341,33 @@ final class PastelGardenView: ScreenSaverView {
                 let seedFade = min(1.0, (progress - 0.35) / 0.65)
                 drawSeed(at: seedPoint, progress: seedFade, shrinking: true)
             }
+        }
+
+        if settings.snowflakesEnabled {
+            drawSnowParticles(originX: originX, originY: originY)
+        }
+    }
+
+    private func drawSnowParticles(originX: CGFloat, originY: CGFloat) {
+        let maxRow = CGFloat(gridRows - 1)
+        let baseTint = PastelPalette.lerp(currentPalette.petalSecondary, currentPalette.accent, t: 0.45)
+        let frostTint = PastelPalette.lerp(baseTint, NSColor.white, t: 0.35)
+
+        for flake in snowParticles {
+            let swayCol = flake.col + sin(totalTime * 1.1 + flake.swayPhase) * flake.swayAmplitude
+            let wrappedCol = swayCol.truncatingRemainder(dividingBy: Double(gridCols))
+            let col = wrappedCol < 0 ? wrappedCol + Double(gridCols) : wrappedCol
+
+            // Soft edge fade near top and bottom so flakes never pop abruptly
+            let edgeFadeTop = min(1.0, flake.row / 2.5)
+            let edgeFadeBottom = min(1.0, (Double(gridRows) - flake.row) / 2.5)
+            let alpha = flake.alpha * max(0.0, min(edgeFadeTop, edgeFadeBottom))
+            if alpha <= 0.02 { continue }
+
+            let x = originX + CGFloat(col) * cellWidth
+            let y = originY + (maxRow - CGFloat(flake.row)) * cellHeight
+            let color = (flake.isAccent ? currentPalette.accent : frostTint).withAlphaComponent(CGFloat(alpha))
+            drawChar(flake.character, at: NSPoint(x: x, y: y), color: color)
         }
     }
 
